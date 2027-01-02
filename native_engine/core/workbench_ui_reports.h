@@ -218,6 +218,7 @@ inline std::uint32_t Workbench::game_ui_flags()const{
             for(const auto& w:weapons)if(w.available&&w.turret&&w.group==selected_group()){
                 flags|=hud_turret;
                 if(match_?match_->camera_aim():session_.camera_aim())flags|=hud_camera_aim;
+                if(match_?match_->scoped():session_.scoped())flags|=hud_scope;
                 if(match_&&match_->locked_target())flags|=hud_target_lock;
                 break;
             }

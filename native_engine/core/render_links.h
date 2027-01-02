@@ -23,11 +23,11 @@ struct PulseEffectBudget {
     unsigned remaining=maximum;
     bool take(unsigned count){if(count>remaining)return false;remaining-=count;return true;}
 };
-inline void append_pulse_trace(Batches& out,const physics::PulseTrace& trace,PulseEffectBudget& budget){
+inline void append_pulse_trace(Batches& out,const physics::PulseTrace& trace,PulseEffectBudget& budget,bool hide_beam=false){
     if(!finite(trace.start)||!finite(trace.end)||!std::isfinite(trace.life)||trace.life<=0)return;
     const double fade=std::clamp(trace.life/0.12,0.0,1.0);
     const Vec3 tint=trace.blocked?Vec3{1,0.65,0.2}:Vec3{0.6,0.35,1};
-    append_link(out,trace.start,trace.end,0.025*(0.5+0.5*fade),tint*(0.6+0.4*fade));
+    if(!hide_beam)append_link(out,trace.start,trace.end,0.025*(0.5+0.5*fade),tint*(0.6+0.4*fade));
     if(!trace.blocked||!budget.take(3))return;
     // A compact three-axis burst at the actual resolved contact, including
     // terrain and static obstacles. Expands and dims as the trace expires.
@@ -48,10 +48,10 @@ inline void append_pulse_orb(Batches& out,const physics::PulseOrb& orb,double al
     append_link(out,center-orb.direction*0.10,center+orb.direction*0.21,0.07,{0.86,0.75,1});
     append_link(out,center-orb.direction*0.48,center-orb.direction*0.18,0.045,{0.38,0.24,0.75});
 }
-inline void append_pulse_effects(Batches& out,const Vehicle& vehicle,double alpha,PulseEffectBudget& budget){
+inline void append_pulse_effects(Batches& out,const Vehicle& vehicle,double alpha,PulseEffectBudget& budget,bool hide_beam=false){
     // Latest resolved events first within each vehicle. Stable iteration
     // order makes budget exhaustion deterministic for a captured frame.
-    for(auto it=vehicle.pulse_traces().rbegin();it!=vehicle.pulse_traces().rend();++it)append_pulse_trace(out,*it,budget);
+    for(auto it=vehicle.pulse_traces().rbegin();it!=vehicle.pulse_traces().rend();++it)append_pulse_trace(out,*it,budget,hide_beam);
     for(const auto& orb:vehicle.pulse_orbs())append_pulse_orb(out,orb,alpha,budget);
 }
 // Use the shared cylinder for round mechanical links; preserve exact
@@ -225,7 +225,7 @@ inline void append_wheel_mount(Batches& out,const WheelMountVisual& wheel,const 
     link(path->tower,path->tower+(path->knuckle-path->tower)*0.58,0.09,{0.32,0.36,0.40});
     link(path->knuckle,path->face,0.075,{0.48,0.51,0.55});
 }
-inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false){
+inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style=SpringStyle::simple,bool detailed=false,std::optional<Key> hidden={}){
     // Mechanical ends and ropes are cylinders in Detailed mode, while
     // only coil segments remain boxes. Reserve the actual primitive types.
     const auto springs=scene.springs.size();
@@ -234,7 +234,7 @@ inline void scene_batches_into(Batches& out,const Scene& scene,SpringStyle style
     const auto wheel_links=scene.wheel_mounts.size()*4;
     const auto extra_boxes=detailed?(coil?springs*coil_steps:0):ropes+springs*(coil?coil_steps+2:3)+wheel_links;
     const auto extra_cylinders=detailed?ropes+scene.actuator_rods.size()+springs*(coil?2:3)+wheel_links:0;
-    batches_into(out,scene,extra_boxes+scene.track_links.size(),detailed,extra_cylinders);
+    batches_into(out,scene,extra_boxes+scene.track_links.size(),detailed,extra_cylinders,hidden);
     for(const auto& link:scene.track_links)
         out.boxes.push_back(pack(Instance{{},0,link,{0.11,0.12,0.13}},Material::metal));
     const auto key_less=[](const Instance& a,const Instance& b){return a.key<b.key;};

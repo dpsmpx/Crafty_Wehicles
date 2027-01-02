@@ -51,12 +51,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
         const bool details=extended==JNI_TRUE;
         const bool gpu_sample=now>=a->next_gpu_sample;
         if(gpu_sample)a->next_gpu_sample=now+std::chrono::milliseconds(200);
-        a->session.camera().orbit(yaw,pitch);a->session.camera().zoom(zoom);
+        a->session.camera_input(yaw,pitch,zoom);
         a->session.spring_style=coil==JNI_TRUE?cv::render::SpringStyle::coil:cv::render::SpringStyle::simple;
         a->session.set_detailed_models(models);
         a->maybe_start_lan_replay();
         auto frame=a->session.advance(elapsed,{throttle,steer,brake==JNI_TRUE},a->recording.active(),&a->frame_storage);
-        auto matrix=a->session.camera().matrix(double(width)/height);
+        auto matrix=a->session.view_camera().matrix(double(width)/height);
         if(!frame||!matrix){
             if(frame)a->frame_storage=std::move(frame->batches);
             return str(env,"ERROR: simulation");
@@ -105,6 +105,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dpsmpx_craftyvehicles_nativeprevie
             a->audio_cues|=frame->audio.cues;
             if(frame->ticks)a->audio_engine=frame->audio.engine;
         }
+        if(!a->session.editing()&&a->session.match())
+            a->session.match()->append_minimap(frame->batches,double(width)/height);
         if(gpu_sample)a->gpu.begin();
         a->renderer.set_vegetation_quality(static_cast<unsigned>(vegetation_quality));
         auto stats=a->renderer.render(frame->batches,*matrix,width,height,quality_scale,linear,material,fxaa,texture,brightness,samples);

@@ -8,6 +8,7 @@
 #include "highland_arena.h"
 #include "net_protocol.h"
 #include "render_match_markers.h"
+#include "render_battle_map.h"
 namespace cv::play {
 using namespace cv::physics;
 enum class MatchMode {duel,teams,service_duel,patrol,freight,free_for_all,capture,resource_duel,race_sprint,race_slalom,race_mixed,race_circuit};
@@ -261,8 +262,14 @@ class MatchSession {
     unsigned group_=1;
     static constexpr Vec3 station_{0,1,-12};
     bool guide_=true;
+    bool minimap_=true;
     bool camera_aim_=true;
     TargetLock lock_;
+    GunnerScope scope_;
+    std::optional<Vec3> lock_point()const{
+        if(const auto* v=arena_.vehicle(lock_.target()))return v->body().pose().center;
+        return std::nullopt;
+    }
     bool highland_=false;
     std::uint64_t limit_ticks_=120*180;
     explicit MatchSession(Arena arena,MatchMode mode):arena_(std::move(arena)),mode_(mode){}
@@ -377,7 +384,14 @@ public:
         const auto done=win?objective_total():std::min(recorded_done_,objective_total()-1);
         return std::string("COMBINED\t")+(win?"SUCCESS":timeout?"TIMEOUT":"FAILED")+"\t"+std::to_string(stats_.ticks)+"\t"+std::to_string(medal)+"\t"+std::to_string(done)+"\t"+std::to_string(objective_total())+"\t0\t"+(mode_==MatchMode::patrol?"combat_patrol_0000000000000001":"combat_freight_0000000000000001");
     }
-    bool camera_aim()const{return camera_aim_;}
+    bool camera_aim()const{return camera_aim_||scope_.active();}
+    bool scoped()const{return scope_.active();}
+    void append_minimap(render::Batches& out,double aspect)const{
+        if(minimap_&&!racing()&&!scoped()&&stats_.result==MatchResult::running)
+            render::append_battle_map(out,arena_,camera,aspect,locked_target());
+    }
+    const render::OrbitCamera& view_camera()const{return scope_.view(camera);}
+    void camera_input(double yaw,double pitch,double zoom){scope_.input(camera,yaw,pitch,zoom,locked_target()!=0);}
     PlayerId locked_target()const{return lock_.target();}
     unsigned selected_group()const{return group_;}
     double remaining()const{return double(limit_ticks_-std::min(limit_ticks_,stats_.ticks))/120;}
@@ -411,11 +425,7 @@ public:
         std::array<Vec3,2> previous{};
         if(racing())for(unsigned i=0;i<2;++i)previous[i]=arena_.vehicle(i+1)->body().pose().center;
         std::map<PlayerId,DriverInput> input{{1,vehicle().cab_operational()?human:DriverInput{0,0,true}}};
-        if(!racing()&&camera_aim_){
-            const auto aim=locked_target()?TurretAim::at(arena_.vehicle(locked_target())->body().pose().center):
-                TurretAim::camera(camera.yaw);
-            arena_.request_traverse(1,group_,aim);
-        }
+        if(!racing()&&camera_aim())arena_.request_traverse(1,group_,scope_.aim(camera.yaw,lock_point()));
         // Match NPCs use ordinary driver and equipment requests. Replan
         // on opponent changes, otherwise retain the bounded navigation cadence.
         for(const auto& [id,v]:arena_.vehicles())if(id!=1){
@@ -515,8 +525,8 @@ public:
             stats_.result=offline_capture_result(capture_,stats_.friendly_alive,stats_.enemy_alive,stats_.ticks,limit_ticks_);
         }else if(free_for_all())stats_.result=free_match_result(vehicle().cab_operational(),stats_.enemy_alive,stats_.ticks>=limit_ticks_);
         else stats_.result=match_result(stats_.friendly_alive,stats_.enemy_alive,stats_.ticks>=limit_ticks_);
-        if(stats_.result!=MatchResult::running)lock_.clear();
-        else lock_.update(arena_,group_,stats_.ticks);
+        if(stats_.result!=MatchResult::running){lock_.clear();scope_.close();}
+        else lock_.update(arena_,group_,stats_.ticks,scope_.elevation());
         return true;
     }
     std::string command(std::string_view action,std::string_view payload={}){
@@ -541,11 +551,20 @@ public:
         }
         if(action=="weapon_guide"){guide_=!guide_;return guide_?"Direction guide ON":"Direction guide OFF";}
         if(stats_.result!=MatchResult::running)return "Match finished; return to EDIT to restart";
+        if(action=="match_minimap"&&!racing()){
+            minimap_=!minimap_;return minimap_?"Minimap ON":"Minimap OFF";
+        }
+        if(action=="weapon_scope"){
+            if(!vehicle().has_turret(group_))return "Select a turret group";
+            if(!scoped())scope_.open();
+            return "Scope ON";
+        }
+        if(action=="weapon_unscope"){scope_.close();return "Scope OFF";}
         if(action=="weapon_unlock"){lock_.clear();return "Target released";}
         if(action=="weapon_lock"){
             if(locked_target())return "Target locked";
             if(!vehicle().has_turret(group_))return "Select a turret group";
-            if(!lock_.acquire(arena_,group_,camera.yaw))return "No clear target";
+            if(!lock_.acquire(arena_,group_,camera.yaw,scope_.elevation()))return "No clear target";
             camera_aim_=true;
             return "Target locked";
         }
@@ -553,7 +572,7 @@ public:
             if(tanks_)return "Aim by rotating the camera";
             if(!vehicle().has_turret(group_))return "Select a turret group";
             lock_.clear();
-            camera_aim_=!camera_aim_;
+            camera_aim_=!camera_aim();scope_.close();
             return camera_aim_?"Camera aim ON":"Camera aim OFF";
         }
         if(action=="match_service"){
@@ -593,7 +612,7 @@ public:
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,n))return "Match: select a pulse group in TOOLS";
         if((action=="weapon_select"||action=="weapon_group")&&n>4)return "Match: select a pulse group in TOOLS";
         if(action=="weapon_select"){
-            if(group_!=static_cast<unsigned>(n))lock_.clear();
+            if(group_!=static_cast<unsigned>(n)){lock_.clear();scope_.close();}
             group_=static_cast<unsigned>(n);return "Pulse group "+std::to_string(n);
         }
         if(action=="weapon_group")return arena_.fire_group(1,static_cast<unsigned>(n))?"Pulse requested":"No available group";
@@ -603,7 +622,7 @@ public:
             const double step=std::acos(-1.0)/12;
             const double angle=action=="weapon_left"?w.aim+step:action=="weapon_right"?w.aim-step:0;
             if(action=="weapon_left"||action=="weapon_right"||action=="weapon_center"){
-                if(w.turret&&w.group==group_){lock_.clear();camera_aim_=false;}
+                if(w.turret&&w.group==group_){lock_.clear();scope_.close();camera_aim_=false;}
                 return arena_.aim_weapon(1,w.part,std::clamp(angle,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
             }
         }
@@ -643,7 +662,8 @@ public:
         // Optional caller-owned storage is transferred into this owned frame.
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
-        render::scene_batches_into(batches,scene,spring_style,detailed_models);
+        const auto hidden=scope_.prepare(camera,vehicle(),group_,ground(),1,lock_point());
+        render::scene_batches_into(batches,scene,spring_style,detailed_models,hidden);
         if(objectives_)if(const auto* goal=objectives_->active_goal())render::append_cargo_marker(batches,ground(),{goal->center.x,goal->center.z,goal->radius});
         if(circuit())render::append_circuit_markers(batches,ground(),racers_[0].checkpoints);
         else if(racing())render::append_race_markers(batches,ground(),race_competition(mode_),racers_[0].checkpoints);
@@ -651,21 +671,22 @@ public:
         if(capture_enabled())render::append_capture_markers(batches,ground(),capture_,highland_);
         render::PulseEffectBudget pulse_budget;
         for(const auto& [id,v]:arena_.vehicles()){
-            (void)id;
-            render::append_pulse_effects(batches,v,alpha,pulse_budget);
+            render::append_pulse_effects(batches,v,alpha,pulse_budget,scoped()&&id==1);
         }
-        if(tanks_)tanks_->render(batches,arena_,alpha);
-        if(guide_&&!racing()){
-            render::append_weapon_guides(batches,vehicle(),group_,ground(),camera,[&](BodyId body){
+        if(tanks_)tanks_->render(batches,arena_,alpha,scoped());
+        if((guide_||scoped())&&!racing()){
+            const auto enemy=[&](BodyId body){
                 const auto id=arena_.owner(body);
                 return id&&*id!=1&&!arena_.allies(1,*id)&&arena_.vehicle(*id)->cab_operational();
-            });
+            };
+            if(scoped())scope_.draw(batches,enemy);
+            else render::append_weapon_guides(batches,vehicle(),group_,ground(),camera,enemy);
             if(locked_target()){
                 const auto& target=*arena_.vehicle(locked_target());
                 auto top=render::interpolated(target.body(),alpha).center;
                 for(const auto& part:scene.instances)if(part.key.player==locked_target()&&part.owner==target.root_id())
                     top.y=std::max(top.y,bounds(part.shape).high.y);
-                render::append_target_lock(batches,camera,top,arena_.cab_health(locked_target()),tanks_?TankTraining::lives:1u);
+                render::append_target_lock(batches,view_camera(),top,arena_.cab_health(locked_target()),tanks_?TankTraining::lives:1u);
             }
         }
         return Frame{ran,static_cast<unsigned>(std::min<std::uint64_t>(clock_.dropped_ticks()-before,UINT32_MAX)),alpha,std::move(batches),audio,record_scene?std::optional<render::Scene>(std::move(scene)):std::nullopt,world_metrics};

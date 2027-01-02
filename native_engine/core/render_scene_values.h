@@ -24,6 +24,7 @@ struct Instance {
     // Angle normalized from [-pi,pi] to [0,1]; -1 is unknown.
     // Rotating parts and electrical parts share a single wire byte.
     double motion_level=-1.0;
+    double barrel_elevation{}; // Local view only. CRF3/LAN encode yaw only.
 };
 inline constexpr std::string_view rock_visual="map_boulder";
 inline constexpr Vec3 rock_color{0.51,0.49,0.45};

@@ -1,7 +1,7 @@
 #pragma once
 #include "fixed_step.h"
 #include "performance_monitor.h"
-#include "render_weapon_guides.h"
+#include "gunner_scope.h"
 #include "render_training_markers.h"
 #include "render_camera.h"
 #include "map_json.h"
@@ -106,6 +106,7 @@ class Session {
     unsigned selected_group_=1;
     bool guide_=true;
     bool camera_aim_=false;
+    GunnerScope scope_;
     bool sandbox_=true;
     BodyId sandbox_next_=900000;
     std::vector<SandboxObject> sandbox_objects_;
@@ -135,7 +136,10 @@ public:
     const std::optional<DraftTrial>& draft_trial()const{return draft_trial_;}
     const std::optional<Training>& training()const{return training_;}
     const std::optional<CombinedObjective>& combined()const{return combined_;}
-    bool camera_aim()const{return camera_aim_;}
+    bool camera_aim()const{return camera_aim_||scope_.active();}
+    bool scoped()const{return scope_.active();}
+    const render::OrbitCamera& view_camera()const{return scope_.view(camera);}
+    void camera_input(double yaw,double pitch,double zoom){scope_.input(camera,yaw,pitch,zoom,false);}
     unsigned selected_group()const{return selected_group_;}
     std::string winch_command(std::string_view action,std::optional<PartId> selected={}){
         auto id=selected?selected:vehicle_.first_winch();if(!id)return "Install a winch part first";
@@ -152,9 +156,16 @@ public:
     }
     std::string shift(int direction){return vehicle_.shift(direction)?"Gear shifted":"Shift unavailable or automatic transmission";}
     std::string weapon_command(std::string_view action,std::string_view payload){
+        if(action=="weapon_scope"){
+            if(draft_trial_&&draft_trial_->automatic)return "Scope unavailable";
+            if(!vehicle_.has_turret(selected_group_))return "Select a turret group";
+            if(!scoped())scope_.open();
+            return "Scope ON";
+        }
+        if(action=="weapon_unscope"){scope_.close();return "Scope OFF";}
         if(action=="weapon_camera"){
             if(!vehicle_.has_turret(selected_group_))return "Select a turret group";
-            camera_aim_=!camera_aim_;
+            camera_aim_=!camera_aim();scope_.close();
             return camera_aim_?"Camera aim ON":"Camera aim OFF";
         }
         if(action=="weapon_selected")return vehicle_.fire_group(selected_group_)?"Pulse requested":"No available group";
@@ -164,6 +175,7 @@ public:
         if(!json::Parser(payload).parse(value)||!domain::integer(&value,1,100000000,id))return "Invalid selection";
         if(action=="weapon_select"){
             if(id>4)return "Invalid group";
+            if(selected_group_!=static_cast<unsigned>(id))scope_.close();
             selected_group_=static_cast<unsigned>(id);return "Pulse group "+std::to_string(id);
         }
         if(action=="weapon_group")return id<=4&&vehicle_.fire_group(static_cast<unsigned>(id))?"Pulse requested":"No available group";
@@ -176,7 +188,7 @@ public:
             else if(action=="weapon_right")yaw-=step;
             else if(action=="weapon_center")yaw=0;
             else return "Unknown weapon command";
-            if(w.turret&&w.group==selected_group_)camera_aim_=false;
+            if(w.turret&&w.group==selected_group_){scope_.close();camera_aim_=false;}
             return vehicle_.aim_weapon(w.part,std::clamp(yaw,-std::acos(-1.0),std::acos(-1.0)))?"Aim updated":"Fixed module";
         }
         return "Module unavailable";
@@ -283,7 +295,7 @@ public:
             const bool measure=draft_trial_&&draft_trial_->automatic;
             const auto before_position=measure?vehicle_.body().pose().center:Vec3{};
             const auto before_velocity=measure?vehicle_.body().velocity():Vec3{};
-            if(camera_aim_&&!measure)vehicle_.request_traverse(selected_group_,TurretAim::camera(camera.yaw));
+            if(camera_aim()&&!measure)vehicle_.request_traverse(selected_group_,scope_.aim(camera.yaw));
             auto report=vehicle_.step(clock_.step_seconds(),controls,ground_);if(!report)return std::nullopt;
             world_metrics.observe(report->world);
             if(measure)draft_trial_->observe_motion(before_position,vehicle_.body().pose().center,before_velocity,
@@ -323,10 +335,17 @@ public:
         // Optional caller-owned storage is transferred into this owned frame.
         // Existing callers without a reuse buffer retain value semantics.
         auto batches=reuse?std::move(*reuse):render::Batches{};
-        render::scene_batches_into(batches,scene,spring_style,detailed_models);
+        const auto hidden=scope_.prepare(camera,vehicle_,selected_group_,ground_,0);
+        render::scene_batches_into(batches,scene,spring_style,detailed_models,hidden);
         render::PulseEffectBudget pulse_budget;
-        render::append_pulse_effects(batches,vehicle_,alpha,pulse_budget);
-        if(guide_)render::append_weapon_guides(batches,vehicle_,selected_group_,ground_,camera,[](BodyId){return false;});
+        render::append_pulse_effects(batches,vehicle_,alpha,pulse_budget,scoped());
+        const auto live_target=[&](BodyId id){
+            if(!training_)return false;
+            const auto t=training_->targets().find(id);
+            return t!=training_->targets().end()&&t->second.health>0;
+        };
+        if(scoped())scope_.draw(batches,live_target);
+        else if(guide_)render::append_weapon_guides(batches,vehicle_,selected_group_,ground_,camera,live_target);
         std::vector<render::TargetBar> replay_bars;
         if(record_scene&&training_)replay_bars.reserve(training_->targets().size());
         if(training_)for(const auto& [id,t]:training_->targets()){

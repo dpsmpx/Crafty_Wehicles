@@ -15,6 +15,8 @@ public final class UiLanguageTest {
         check(UiLanguage.text("Two sticks",true).equals("Два джойстика"));
         check(UiLanguage.text("Movement stick and swipe",true).equals("Джойстик и свайп"));
         check(UiLanguage.text("Classic buttons",true).equals("Классические кнопки"));
+        check(UiLanguage.text("Gunner sight",true).equals("Снайперский режим"));
+        check(UiLanguage.text("Exit scope",true).equals("Выйти из прицела"));
         check(UiLanguage.text("Lock target",true).equals("Захватить цель"));
         check(UiLanguage.text("Release target",true).equals("Сбросить цель"));
         check(UiLanguage.text("Aim with camera",true).equals("Наводить камерой"));

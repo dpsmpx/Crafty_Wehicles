@@ -129,7 +129,8 @@ inline void capture_vehicle(Scene& scene,const Vehicle& v,const Poses& poses,dou
         std::uint32_t piece=0;
         domain::for_each_footprint(spec,p.anchor,p.yaw,[&](vehicle::Cell cell){
             const auto center=at_design(*body,pose,{double(cell.x),double(cell.y),double(cell.z)});
-            scene.instances.push_back({{Kind::part,p.id,piece++,player},*id,{center,{0.5,0.5,0.5},body_axes},color,spec.id,visual_axes,grip&&grip->attached,health,electrical_level,motion_level});
+            scene.instances.push_back({{Kind::part,p.id,piece++,player},*id,{center,{0.5,0.5,0.5},body_axes},color,spec.id,visual_axes,grip&&grip->attached,health,electrical_level,motion_level,
+                spec.id=="turret"?v.turret_elevation(p.id):0});
         });
     }
     if(v.hybrid_design()){

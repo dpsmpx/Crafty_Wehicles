@@ -352,11 +352,12 @@ public:
         return target->body().pose().center;
     }
     // Group zero probes every turret, just like request_traverse.
-    bool clear_turret_lane(PlayerId from,PlayerId to,unsigned group)const{
+    bool clear_turret_lane(PlayerId from,PlayerId to,unsigned group,std::optional<double> elevation={})const{
         const auto* shooter=vehicle(from);
         const auto* target=vehicle(to);
         if(!shooter||!target||from==to||allies(from,to)||!target->cab_operational())return false;
-        const auto goal=TurretAim::at(target->body().pose().center);
+        auto goal=TurretAim::at(target->body().pose().center);
+        goal.elevation=elevation;
         for(const auto& sight:shooter->turret_sights(group,ground(),goal))
             if(owner(sight.ray.target)==to)return true;
         return false;

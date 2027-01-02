@@ -23,6 +23,21 @@ struct SightPlane {
 
 // A hollow crosshair at the actual impact point. The arms close up during
 // cooldown. Boost only the marker tint to compensate for ambient shading.
+inline Vec3 sight_tint(const TurretSight& sight,bool on_target){
+    return !sight.ready?Vec3{1,0.58,0.08}:on_target?Vec3{0.42,1,0.19}:Vec3{0.2,0.88,1};
+}
+inline void append_crosshair(Batches& out,const SightPlane& plane,Vec3 center,double unit,const TurretSight& sight,bool on_target){
+    const auto tint=sight_tint(sight,on_target);
+    const auto offset=(10+std::min(sight.remaining,2.0)*6)*unit;
+    for(double side:{-1.0,1.0}){
+        const auto h=center+plane.right*(side*offset),v=center+plane.up*(side*offset);
+        plane.strip(out,h,11,5,unit,{0.025,0.04,0.06});
+        plane.strip(out,v,5,11,unit,{0.025,0.04,0.06});
+        plane.strip(out,h+plane.back*unit,9,3,unit,tint*2.35);
+        plane.strip(out,v+plane.back*unit,3,9,unit,tint*2.35);
+    }
+}
+
 template<class IsEnemy>
 inline void append_weapon_guides(Batches& out,const Vehicle& vehicle,unsigned group,
                                  const Ground& ground,const OrbitCamera& camera,IsEnemy enemy){
@@ -32,20 +47,12 @@ inline void append_weapon_guides(Batches& out,const Vehicle& vehicle,unsigned gr
     const SightPlane plane(camera);
     for(const auto& sight:vehicle.turret_sights(group,ground)){
         const auto& ray=sight.ray;
-        const auto tint=!sight.ready?Vec3{1,0.58,0.08}:
-            enemy(ray.target)?Vec3{0.42,1,0.19}:Vec3{0.2,0.88,1};
-        append_link(out,ray.start,ray.end,0.025,tint);
+        const auto on_target=enemy(ray.target);
+        append_link(out,ray.start,ray.end,0.025,sight_tint(sight,on_target));
         const auto unit=plane.scale(camera,ray.end);
         if(unit<=0)continue;
         const auto center=ray.end+plane.back*(4*unit);
-        const auto offset=(10+std::min(sight.remaining,2.0)*6)*unit;
-        for(double side:{-1.0,1.0}){
-            const auto h=center+plane.right*(side*offset),v=center+plane.up*(side*offset);
-            plane.strip(out,h,11,5,unit,{0.025,0.04,0.06});
-            plane.strip(out,v,5,11,unit,{0.025,0.04,0.06});
-            plane.strip(out,h+plane.back*unit,9,3,unit,tint*2.35);
-            plane.strip(out,v+plane.back*unit,3,9,unit,tint*2.35);
-        }
+        append_crosshair(out,plane,center,unit,sight,on_target);
     }
 }
 

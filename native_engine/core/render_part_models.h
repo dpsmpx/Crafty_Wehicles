@@ -453,9 +453,15 @@ inline bool detailed_geometry(Emit& emit,const Instance& i,const domain::Spec* s
             // Radial extent stays within the one-cell footprint at any yaw.
             turn_about_y(model_angle(i.motion_level));
             box({0,0.14,-0.06},{0.26,0.17,0.24},i.color);
-            front({0,0.16,0.23},0.10,0.22,metal);
-            front({0,0.16,0.46},0.14,0.018,dark);
-            front({0,0.16,0.479},0.07,0.004,glow,Material::glass);
+            const auto pivot=place({0,0.16,0});
+            const auto pitch=rotation_delta(a[0],-i.barrel_elevation);
+            a[1]=rotate(pitch,a[1]);a[2]=rotate(pitch,a[2]);
+            const auto barrel=[&](double z,double r,double half,Vec3 tint,Material material=Material::metal){
+                emit(Box{pivot+a[2]*z,{r,half,r},{a[1],a[2],a[0]},ShapeKind::prism24},tint,material);
+            };
+            barrel(0.23,0.10,0.22,metal);
+            barrel(0.46,0.14,0.018,dark);
+            barrel(0.479,0.07,0.004,glow,Material::glass);
         }else return false;
         return true;
     }
@@ -715,13 +721,14 @@ inline void shade_damaged(PackedInstance& p,double health){
     const double gray=0.299*p.color[0]+0.587*p.color[1]+0.114*p.color[2];
     for(auto& c:p.color)c=static_cast<float>((c*(1-0.35*wear)+gray*0.35*wear)*(1-0.45*wear));
 }
-inline void batches_into(Batches& result,const Scene& scene,std::size_t extra_boxes=0,bool detailed=false,std::size_t extra_cylinders=0){
+inline void batches_into(Batches& result,const Scene& scene,std::size_t extra_boxes=0,bool detailed=false,std::size_t extra_cylinders=0,std::optional<Key> hidden={}){
     result.boxes.clear();result.cylinders.clear();result.box_lod.clear();
     const auto boxes=static_cast<std::size_t>(std::count_if(scene.instances.begin(),scene.instances.end(),
         [](const Instance& i){return i.shape.kind==ShapeKind::box;}));
     result.boxes.reserve(boxes+extra_boxes);
     result.cylinders.reserve(scene.instances.size()-boxes+extra_cylinders);
     for(const auto& i:scene.instances){
+        if(hidden&&i.key==*hidden)continue;
         if(i.visual_id==rock_visual&&i.shape.kind==ShapeKind::prism24){
             // Exact collision silhouette, faceted prism and mineral texture
             // in both graphics modes. No extra geometry batch.

@@ -53,6 +53,15 @@ final class UiLanguage {
         RU.put("Three independent rivals. Be the last vehicle standing.","Три соперника сражаются каждый за себя. Останьтесь последним в бою.");
         RU.put("Rotate the camera to aim. Fire when the guide turns green. Amber means the turret is not ready.","Поворачивайте камеру для наведения. Когда линия станет зелёной, нажмите «Импульс». Жёлтая линия означает, что орудие ещё не готово.");
         RU.put("Four hits to win a duel. Two minutes. Loaner vehicles only. Your draft stays in the garage.","На бой даётся две минуты. Каждая машина выдерживает три попадания, четвёртое выводит её из строя. Все получают одинаковую технику. Ваш чертёж остаётся в гараже.");
+        RU.put("Toggle minimap","Показать или скрыть мини-карту");
+        RU.put("Minimap ON","Мини-карта включена");
+        RU.put("Minimap OFF","Мини-карта выключена");
+        RU.put("Gunner sight","Снайперский режим");
+        RU.put("Exit scope","Выйти из прицела");
+        RU.put("Scope ON","Снайперский режим включён");
+        RU.put("Scope OFF","Обзор от третьего лица");
+        RU.put("Scope unavailable","Прицел недоступен");
+        RU.put("Use Gunner sight for fine aim. Swipe vertically to adjust the barrel and pinch to zoom (2–5×).","Для точного наведения включите «Снайперский режим». Двигайте пальцем вверх и вниз, чтобы изменить наклон ствола. Сводите и разводите два пальца для увеличения от 2× до 5×.");
         RU.put("Lock target","Захватить цель");
         RU.put("Release target","Сбросить цель");
         RU.put("Target locked","Цель захвачена");

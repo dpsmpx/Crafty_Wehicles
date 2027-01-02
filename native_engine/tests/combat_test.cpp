@@ -56,6 +56,39 @@ static void turret_controls(){
     check(!weapons[0].aim&&std::abs(weapons[1].aim+step)<1e-8,"fixed gun unaffected");
     check(session.weapon_command("weapon_center",std::to_string(weapons[1].part))=="Aim updated"&&
           !session.camera_aim(),"manual control takes over");
+    check(session.weapon_command("weapon_scope","")=="Scope ON"&&session.camera_aim(),"scope from manual");
+    session.camera_input(0.3,-1,1);
+    check(session.advance(std::chrono::milliseconds(25),{})&&
+          session.vehicle().turret_elevation(weapons[1].part)>0&&
+          session.vehicle().turret_elevation(weapons[0].part)==0,"only turret elevates");
+    check(session.weapon_command("weapon_select","1")=="Pulse group 1"&&!session.scoped()&&!session.camera_aim()&&
+          session.weapon_command("weapon_scope","")=="Select a turret group","group change restores manual mode");
+
+    auto raised=Vehicle::create_hybrid(*d);
+    check(bool(raised),"elevation fixture");
+    auto aim=TurretAim::camera(pi);
+    aim.elevation=1.0;
+    for(int i=0;i<100;++i){
+        raised->request_traverse(1,aim);
+        check(bool(raised->step(dt)),"raise gun");
+    }
+    const auto port=raised->weapon_states().front().part;
+    check(raised->turret_elevation(port)<=TurretAim::raise_limit&&
+          raised->turret_elevation(port)>19*TurretAim::degree,"upper stop");
+    raised->request_traverse(1,aim);
+    check(raised->fire_group(1),"fire elevated");
+    const auto report=raised->step(dt);
+    const auto projected=raised->turret_sights(1,Ground{});
+    check(report&&report->pulse_events.size()==1&&projected.size()==1&&
+          norm(report->pulse_events.front().end-projected.front().ray.end)<1e-8&&
+          projected.front().ray.end.y-projected.front().ray.start.y>12,"elevated preview and shot agree");
+    aim.elevation=-1.0;
+    for(int i=0;i<120;++i){
+        raised->request_traverse(1,aim);
+        check(bool(raised->step(dt)),"lower gun");
+    }
+    check(raised->turret_elevation(port)>=TurretAim::depression&&
+          raised->turret_elevation(port)<-9*TurretAim::degree,"lower stop");
 }
 int main(){
     turret_controls();

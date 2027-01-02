@@ -71,12 +71,19 @@ public final class HudStateTest {
         check(command(local|HudState.MATCH|HudState.MISSION,"match_result"),"match results");
         int tanks=HudState.DRIVING|HudState.MATCH|HudState.PULSE|HudState.GUIDE|HudState.TANKS|HudState.TURRET|HudState.CAMERA_AIM;
         check(command(tanks,"weapon_lock")&&!command(tanks,"weapon_camera")&&!command(tanks,"weapon_unlock"),"drill aim controls");
+        check(command(tanks,"weapon_scope")&&!command(tanks,"weapon_unscope"),"scope button");
+        int scoped=tanks|HudState.SCOPE;
+        check(!command(scoped,"weapon_scope")&&command(scoped,"weapon_unscope")&&!command(scoped,"weapon_guide"),"scope exit");
+        check(!command(tanks|HudState.LAN,"weapon_scope")&&!command(tanks&~HudState.TURRET,"weapon_scope"),"local turret scope only");
+        check(command(tanks,"match_minimap")&&!command(scoped,"match_minimap")&&
+            !command(tanks&~HudState.GUIDE,"match_minimap"),"combat map outside scope");
+        check(HudState.direct(tanks).get(1).controlId().equals(HudState.direct(scoped).get(1).controlId()),"scope keeps HUD position");
         int locked=tanks|HudState.TARGET_LOCK;
         check(!command(locked,"weapon_lock")&&HudState.direct(locked).get(0).command.equals("weapon_unlock"),"release on HUD");
         int turret=HudState.DRIVING|HudState.PULSE|HudState.TURRET;
         check(command(turret,"weapon_camera")&&!command(turret,"weapon_lock")&&command(turret|HudState.MATCH,"weapon_lock"),"local turret only");
         check(!command(turret|HudState.LAN,"weapon_camera")&&!command(turret&~HudState.TURRET,"weapon_camera"),"no remote or fixed turret actions");
-        check(HudState.parse("HUD3\nFPS 120.0\n"+tanks+"\n12.50\t20.00\t0\t4\t0\t3\t2\t119.0\t75.00\t1\t9\t40\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nTanks\nHUD_GAME\nHUD_DIAG")!=null,"tank HUD wire");
+        check(HudState.parse("HUD3\nFPS 120.0\n"+scoped+"\n12.50\t20.00\t0\t4\t0\t3\t2\t119.0\t75.00\t1\t9\t40\n1080\t480\t75\t4\t2\t0\t1\t0\t1\t1\t100\t120.0\t1\nHUD_PRIMARY\nTanks\nHUD_GAME\nHUD_DIAG")!=null,"tank HUD wire");
         check(command(tanks,"match_tanks_retry")&&!command(tanks,"weapon_select")&&command(tanks,"weapon_reload_selected")&&
             !command(local|HudState.MATCH,"match_tanks_retry")&&command(tanks,"match_result"),"tank-only retry and fixed group");
         check(command(local|HudState.TRAINING,"training_record"),"training result");

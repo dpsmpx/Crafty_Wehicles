@@ -15,10 +15,15 @@ namespace cv::physics {
 struct TurretAim {
     Vec3 world{};
     bool point{};
+    // Only the gunner view commands world elevation. Legacy bearings stay
+    // level relative to the mount, including side-mounted turrets.
+    std::optional<double> elevation{};
+    static constexpr double degree=3.14159265358979323846/180;
+    static constexpr double depression=-10*degree,raise_limit=20*degree;
     static TurretAim camera(double yaw){return {{-std::sin(yaw),0,-std::cos(yaw)},false};}
     static TurretAim at(Vec3 position){return {position,true};}
 };
-struct TurretSight {PulseTrace ray;bool ready;double remaining;};
+struct TurretSight {PulseTrace ray;bool ready;double remaining;PartId part;};
 class Arena;
 class Vehicle {
     friend class Arena;
@@ -60,23 +65,51 @@ class Vehicle {
     std::vector<Gripper> grippers_;
     struct Weapon {
         PartId id{};Vec3 mount{},forward{},up{};unsigned group=1,loaded{},reserve{},capacity{},reserve_limit{};
-        double damage{},interval{},range{},reload_time{},cooldown{},reload{},aim{};
+        double damage{},interval{},range{},reload_time{},cooldown{},reload{},aim{},elevation{};
         bool powered{},turret{},orb{};
     };
     std::vector<Weapon> weapons_;
     static constexpr double pulse_cost=2.0;
     struct Traverse {unsigned group;TurretAim aim;};
     std::optional<Traverse> traverse_;
-    static Vec3 shot_direction(const Weapon& w,const Body& body,double yaw){
-        const auto local=w.turret?rotate(rotation_delta(w.up,yaw),w.forward):w.forward;
+    struct TurretAngles {double yaw,elevation;};
+    static Vec3 shot_direction(const Weapon& w,const Body& body,TurretAngles angles){
+        auto local=w.forward;
+        if(w.turret){
+            local=rotate(rotation_delta(w.up,angles.yaw),local);
+            if(angles.elevation!=0)local=local*std::cos(angles.elevation)+w.up*std::sin(angles.elevation);
+        }
         return rotate(body.pose().rotation,local);
     }
-    static std::optional<double> mount_angle(const Weapon& w,const Body& body,TurretAim aim){
-        const auto delta=aim.point?aim.world-body.world_point(w.mount):aim.world;
+    static std::optional<TurretAngles> mount_angles(const Weapon& w,const Body& body,TurretAim aim){
+        auto delta=aim.point?aim.world-body.world_point(w.mount):aim.world;
+        if(aim.elevation){
+            const auto pitch=std::clamp(*aim.elevation,TurretAim::depression,TurretAim::raise_limit);
+            delta.y=std::hypot(delta.x,delta.z)*std::tan(pitch);
+        }
         const auto local=rotate(conjugate(body.pose().rotation),delta);
         const auto x=dot(local,cross(w.up,w.forward)),z=dot(local,w.forward);
-        if(!finite(local)||std::hypot(x,z)<1e-6)return std::nullopt;
-        return std::atan2(x,z);
+        const auto horizontal=std::hypot(x,z);
+        if(!finite(local)||horizontal<1e-6)return std::nullopt;
+        const auto elevation=aim.elevation?std::atan2(dot(local,w.up),horizontal):0.0;
+        return TurretAngles{std::atan2(x,z),std::clamp(elevation,TurretAim::depression,TurretAim::raise_limit)};
+    }
+    void traverse(Weapon& w,double dt){
+        double elevation=0;
+        if(traverse_&&(!traverse_->group||w.group==traverse_->group)){
+            const auto* mount=world_->body(owners_.at(w.id));
+            if(!mount)return;
+            if(auto goal=mount_angles(w,*mount,traverse_->aim)){
+                const auto turn=2*std::acos(-1.0),limit=75*TurretAim::degree*dt;
+                const auto error=std::remainder(goal->yaw-w.aim,turn);
+                w.aim=std::remainder(w.aim+std::clamp(error,-limit,limit),turn);
+                elevation=goal->elevation;
+            }
+        }
+        // Releasing the scope or switching groups also returns the barrel
+        // to neutral through the drive, without snapping during a shot.
+        const auto step=35*TurretAim::degree*dt;
+        w.elevation+=std::clamp(elevation-w.elevation,-step,step);
     }
     bool pulse_ready(const Weapon& w)const{
         return w.loaded&&w.reload<=0&&w.cooldown<=0&&heat_.factor(w.id)>0&&
@@ -98,14 +131,7 @@ class Vehicle {
         for(auto& w:weapons_){
             w.cooldown=std::max(0.0,w.cooldown-dt);
             if(!cab_alive||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
-            if(w.turret&&traverse_&&(!traverse_->group||w.group==traverse_->group)){
-                const auto* mount=world_->body(owners_.at(w.id));
-                if(mount)if(auto goal=mount_angle(w,*mount,traverse_->aim)){
-                    const auto pi=std::acos(-1.0),limit=75*pi/180*dt;
-                    const auto error=std::remainder(*goal-w.aim,2*pi);
-                    w.aim=std::remainder(w.aim+std::clamp(error,-limit,limit),2*pi);
-                }
-            }
+            if(w.turret)traverse(w,dt);
             if(w.reload>0){
                 w.reload=std::max(0.0,w.reload-dt);
                 if(w.reload==0){
@@ -142,7 +168,7 @@ class Vehicle {
         for(auto id:emitted_){
             auto* w=weapon(id);if(!w||!energy_.alive(id)||!energy_.alive(cab_))continue;
             const auto* b=world_->body(owners_.at(id));if(!b)continue;
-            const auto direction=shot_direction(*w,*b,w->aim);
+            const auto direction=shot_direction(*w,*b,{w->aim,w->elevation});
             const auto start=b->world_point(w->mount);
             const auto damage=w->damage*energy_.health(id);
             if(w->orb)orbs_.push_back({start,start,direction,w->range,damage});
@@ -536,6 +562,10 @@ public:
         if(w==weapons_.end()||!energy_.alive(id))return std::nullopt;
         return w->aim;
     }
+    double turret_elevation(PartId id)const{
+        for(const auto& w:weapons_)if(w.id==id&&w.turret&&energy_.alive(id))return w.elevation;
+        return 0;
+    }
     bool aim_weapon(PartId id,double yaw){
         auto* w=weapon(id);
         if(!w||!w->turret||!energy_.alive(id)||!cab_operational()||!std::isfinite(yaw)||std::abs(yaw)>std::acos(-1.0))return false;
@@ -544,7 +574,7 @@ public:
     // Last request wins. Only update_weapons spends the tick's traverse budget.
     // Group zero lets an NPC drive all its turrets with one bearing.
     void request_traverse(unsigned group,TurretAim aim){
-        if(group<=4&&finite(aim.world))traverse_=Traverse{group,aim};
+        if(group<=4&&finite(aim.world)&&(!aim.elevation||std::isfinite(*aim.elevation)))traverse_=Traverse{group,aim};
     }
     bool has_turret(unsigned group)const{
         if(!cab_operational())return false;
@@ -560,10 +590,10 @@ public:
         for(const auto& w:weapons_){
             if(!w.turret||(group&&w.group!=group)||!energy_.alive(w.id)||!connected.contains(owners_.at(w.id)))continue;
             const auto* b=world_->body(owners_.at(w.id));if(!b)continue;
-            const auto yaw=goal?mount_angle(w,*b,*goal):std::optional<double>{w.aim};
-            if(!yaw)continue;
-            const auto ray=trace_pulse(*world_,ground,b->world_point(w.mount),shot_direction(w,*b,*yaw),w.range,0);
-            out.push_back({ray,pulse_ready(w),std::max(w.cooldown,w.reload)});
+            const auto angles=goal?mount_angles(w,*b,*goal):std::optional<TurretAngles>{{w.aim,w.elevation}};
+            if(!angles)continue;
+            const auto ray=trace_pulse(*world_,ground,b->world_point(w.mount),shot_direction(w,*b,*angles),w.range,0);
+            out.push_back({ray,pulse_ready(w),std::max(w.cooldown,w.reload),w.id});
         }
         return out;
     }
@@ -577,7 +607,7 @@ public:
         for(const auto& w:weapons_){
             if(!energy_.alive(w.id)||!connected.contains(owners_.at(w.id))||!pulse_ready(w))continue;
             const auto* body=world_->body(owners_.at(w.id));if(!body)continue;
-            const auto direction=shot_direction(w,*body,w.aim);
+            const auto direction=shot_direction(w,*body,{w.aim,w.elevation});
             out.emplace_back(w.group,trace_pulse(*world_,ground,body->world_point(w.mount),direction,w.range,w.damage*energy_.health(w.id)));
         }
         return out;
@@ -591,7 +621,7 @@ public:
         if(!cab_operational())return out;
         for(const auto& w:weapons_)if((include_turrets||!w.turret)&&w.group==group&&energy_.alive(w.id)&&connected.contains(owners_.at(w.id))){
             const auto* b=world_->body(owners_.at(w.id));if(!b)continue;
-            const auto direction=shot_direction(w,*b,w.aim);
+            const auto direction=shot_direction(w,*b,{w.aim,w.elevation});
             const auto start=b->world_point(w.mount);
             out.emplace_back(start+direction*0.6,start+direction*2.0);
         }

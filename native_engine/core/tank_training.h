@@ -49,9 +49,9 @@ struct TankTraining {
         return drill!=TankDrill::melee||(arena.spawn(3,d,{-18,1,0})&&arena.spawn(4,d,{18,1,0},true));
     }
     // Reuse the game's instanced boxes. The barrel is visual only.
-    void render(render::Batches& batches,const Arena& arena,double alpha)const{
+    void render(render::Batches& batches,const Arena& arena,double alpha,bool scoped=false)const{
         for(const auto& [id,v]:arena.vehicles()){
-            if(!v.cab_operational())continue;
+            if(!v.cab_operational()||(scoped&&id==1))continue;
             const auto pose=render::interpolated(v.body(),alpha);
             const auto at=[&](Vec3 p){return render::at_design(v.body(),pose,p);};
             const auto hull=id==1?Vec3{0.12,0.44,0.40}:Vec3{0.67,0.22,0.10};
@@ -60,8 +60,10 @@ struct TankTraining {
                 batches.boxes.push_back(render::pack(render::Instance{{},0,{center,half,axes},tint}));
             };
             const auto top=at({0,1,0});
-            const auto aim=render::axes(pose.rotation*rotation_delta({0,1,0},v.turret_angle(turret).value_or(0)));
-            box(top-aim[2]*0.1,{0.74,0.36,0.61},aim,hull);
+            const auto ring=pose.rotation*rotation_delta({0,1,0},v.turret_angle(turret).value_or(0));
+            const auto base=render::axes(ring);
+            box(top-base[2]*0.1,{0.74,0.36,0.61},base,hull);
+            const auto aim=render::axes(ring*rotation_delta({1,0,0},-v.turret_elevation(turret)));
             box(top+aim[2]*1.36,{0.115,0.115,0.95},aim,dark);
             box(top+aim[2]*2.33,{0.16,0.16,0.21},aim,hull);
             box(top+aim[2]*2.55,{0.105,0.105,0.02},aim,dark);

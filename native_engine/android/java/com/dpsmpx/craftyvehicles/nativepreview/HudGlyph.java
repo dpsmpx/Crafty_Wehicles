@@ -6,6 +6,8 @@ import java.util.*;
 // Each stroke is a polyline; no external assets, font or emoji dependency.
 enum HudGlyph {
     GRIP(new int[]{3,5,8,5,8,12,11,15},new int[]{21,5,16,5,16,12,13,15},new int[]{9,20,15,20}),
+    SCOPE(new int[]{3,12,5,6,12,3,19,6,21,12,19,18,12,21,5,18,3,12},new int[]{1,12,9,12},new int[]{15,12,22,12},new int[]{12,1,12,8},new int[]{12,16,12,22}),
+    EXIT_SCOPE(new int[]{3,12,5,6,12,3,19,6,21,12,19,18,12,21,5,18,3,12},new int[]{5,20,19,4},new int[]{3,12,8,12},new int[]{16,12,21,12}),
     LOCK_TARGET(new int[]{3,9,3,4,8,4},new int[]{16,4,21,4,21,9},new int[]{3,15,3,20,8,20},new int[]{16,20,21,20,21,15},new int[]{8,10,12,14,16,10}),
     UNLOCK_TARGET(new int[]{3,9,3,4,8,4},new int[]{16,4,21,4,21,9},new int[]{3,15,3,20,8,20},new int[]{16,20,21,20,21,15},new int[]{9,9,15,15},new int[]{9,15,15,9}),
     CENTER_AIM(new int[]{3,12,8,12},new int[]{16,12,21,12},new int[]{12,3,12,8},new int[]{12,16,12,21},new int[]{10,10,14,10,14,14,10,14,10,10}),
@@ -121,6 +123,8 @@ enum HudGlyph {
             case "BRAKE":return BRAKE;
             case "Equipment":return EQUIPMENT;
             case "Fire pulse":return FIRE;
+            case "Gunner sight":return SCOPE;
+            case "Exit scope":return EXIT_SCOPE;
             case "Lock target":return LOCK_TARGET;
             case "Release target":return UNLOCK_TARGET;
             case "Aim with camera":return CAMERA;

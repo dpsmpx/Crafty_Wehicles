@@ -4,8 +4,8 @@ import java.util.*;
 
 final class HudState {
     static final int DRIVING=1,LAN=2,HOST=4,COMPETITIVE=8,PULSE=16,FLEET=32,MATCH=64,SERVICE=128,MISSION=256,TRAINING=512,LESSON=1024,GUIDE=2048,DRAFT_TRIAL=4096,AUTO_TRIAL=8192,SANDBOX=16384,TANKS=32768,
-        TURRET=65536,CAMERA_AIM=131072,TARGET_LOCK=262144;
-    static final int ALL_FLAGS=524287;
+        TURRET=65536,CAMERA_AIM=131072,TARGET_LOCK=262144,SCOPE=524288;
+    static final int ALL_FLAGS=1048575;
     enum Quick {
         EQUIPMENT("Equipment"),FIRE("Fire pulse"),FLEET("Fleet"),ACTIONS("Game actions");
         final String label;
@@ -26,6 +26,11 @@ final class HudState {
     static final class Action {
         final String label,command,payload;
         Action(String label,String command,String payload){this.label=label;this.command=command;this.payload=payload;}
+        String controlId(){
+            // A toggle keeps its user-positioned slot after its label changes.
+            String slot=command.equals("weapon_unscope")?"weapon_scope":command.equals("weapon_unlock")?"weapon_lock":command;
+            return "game:"+slot+":"+payload;
+        }
     }
     final String fps,primary,game,diagnostics;
     final int flags;
@@ -85,7 +90,13 @@ final class HudState {
     static List<Action> direct(int flags){
         ArrayList<Action> rows=new ArrayList<>();
         if(!has(flags,DRIVING)||has(flags,AUTO_TRIAL))return rows;
-        for(Action a:actions(flags))if(a.command.equals("weapon_lock")||a.command.equals("weapon_unlock")||a.command.equals("weapon_camera")||a.command.equals("weapon_reload_selected")||a.command.equals("weapon_select")||a.command.equals("weapon_guide")||a.command.equals("match_service"))rows.add(a);
+        for(Action a:actions(flags)){
+            switch(a.command){
+                case "weapon_scope":case "weapon_unscope":case "weapon_lock":case "weapon_unlock":
+                case "weapon_camera":case "weapon_reload_selected":case "weapon_select":
+                case "weapon_guide":case "match_service":rows.add(a);break;
+            }
+        }
         if(has(flags,FLEET)){
             rows.add(new Action("Custom vehicle","convoy_select","1"));rows.add(new Action("Tow truck","convoy_select","2"));rows.add(new Action("Support vehicle","convoy_select","3"));
             add(rows,"Follow selected","convoy_follow");add(rows,"Hold other vehicles","convoy_hold");
@@ -101,13 +112,16 @@ final class HudState {
                 if(has(flags,TARGET_LOCK))add(rows,"Release target","weapon_unlock");
                 else add(rows,"Lock target","weapon_lock");
             }
+            if(has(flags,SCOPE))add(rows,"Exit scope","weapon_unscope");
+            else add(rows,"Gunner sight","weapon_scope");
             if(!has(flags,TANKS))add(rows,has(flags,CAMERA_AIM)?"Use manual aim":"Aim with camera","weapon_camera");
         }
         if(has(flags,PULSE)){
             if(!has(flags,TANKS))for(int i=1;i<=4;i++)rows.add(new Action("Group "+i,"weapon_select",Integer.toString(i)));
             add(rows,"Reload selected group","weapon_reload_selected");
         }
-        if(has(flags,GUIDE))add(rows,"Toggle direction guide","weapon_guide");
+        if(has(flags,GUIDE)&&!has(flags,SCOPE))add(rows,"Toggle direction guide","weapon_guide");
+        if(has(flags,MATCH)&&has(flags,GUIDE)&&!has(flags,SCOPE|LAN))add(rows,"Toggle minimap","match_minimap");
         if(has(flags,SERVICE))add(rows,"Service vehicle","match_service");
         if(has(flags,LAN)){
             add(rows,"Current room","lan_room_ui");

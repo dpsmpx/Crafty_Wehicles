@@ -782,7 +782,7 @@ public final class NativeActivity extends Activity {
                 if(currentHud!=null&&HudState.has(currentHud.flags,HudState.PULSE))editCommand("weapon_selected","");
             });
             for(HudState.Action action:HudState.direct(flags)){
-                addControl("game:"+action.command+":"+action.payload,action.label,action.payload,()->{
+                addControl(action.controlId(),action.label,action.payload,()->{
                     if(currentHud==null)return;
                     for(HudState.Action available:HudState.direct(currentHud.flags))
                         if(available.command.equals(action.command)&&available.payload.equals(action.payload)){
