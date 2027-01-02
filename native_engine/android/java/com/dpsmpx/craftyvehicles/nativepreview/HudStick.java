@@ -15,18 +15,27 @@ final class HudStick extends Button {
     private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int zone=TouchLayout.DEFAULT_DEADZONE;
     private float thumbX,thumbY;
+    private Runnable preview;
+    void onPreview(Runnable action){preview=action;}
     HudStick(Context host,ControlState.Stick axis,boolean aim){
         super(host);
         this.axis=axis;this.aim=aim;
+        if(!aim)axis.onDriveChanged(()->{
+            invalidate();
+            if(preview!=null)preview.run();
+        });
         setBackground(null);setStateListAnimator(null);
         setPadding(0,0,0,0);setMinimumWidth(0);setMinimumHeight(0);
         ink.setStrokeCap(Paint.Cap.ROUND);
     }
     void style(TouchLayout layout,boolean selected){
+        if(!aim)axis.configureDrive(layout.preciseDrive,layout.brakeOnRelease);
         zone=layout.deadzone;setAlpha(layout.opacity/100f);setSelected(selected);invalidate();
     }
-    void release(){
-        axis.end(axis.pointer());thumbX=thumbY=0;setPressed(false);invalidate();
+    void release(){finish(false);}
+    private void finish(boolean lifted){
+        if(lifted)axis.end(axis.pointer());else axis.cancel();
+        thumbX=thumbY=0;setPressed(false);invalidate();
     }
     @Override protected void onDetachedFromWindow(){release();super.onDetachedFromWindow();}
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
@@ -40,9 +49,10 @@ final class HudStick extends Button {
             if(Math.hypot(event.getX()-getWidth()*.5f,event.getY()-getHeight()*.5f)>getWidth()*.5f)return false;
             getParent().requestDisallowInterceptTouchEvent(true);
             sample(event,0,true);setPressed(true);
-        }else if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP||
-                 (action==MotionEvent.ACTION_POINTER_UP&&event.getPointerId(event.getActionIndex())==axis.pointer())){
+        }else if(action==MotionEvent.ACTION_CANCEL){
             release();
+        }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){
+            if(event.getPointerId(event.getActionIndex())==axis.pointer())finish(true);
         }else if(action==MotionEvent.ACTION_MOVE&&axis.pointer()>=0){
             int index=event.findPointerIndex(axis.pointer());
             if(index<0)release();else sample(event,index,false);
@@ -68,6 +78,7 @@ final class HudStick extends Button {
         float radius=Math.min(getWidth(),getHeight())*.5f;
         c.translate(getWidth()*.5f,getHeight()*.5f);c.scale(radius/100f,radius/100f);
         int color=aim?CvPalette.WARNING:CvPalette.ACCENT;
+        boolean stopped=axis.braking();
         boolean active=axis.x()!=0||axis.y()!=0;
         paint(0x92101b24,0);c.drawCircle(0,0,97,ink);
         paint(isSelected()?CvPalette.SUCCESS:active?color:CvPalette.BORDER,isSelected()?5:2);
@@ -92,7 +103,11 @@ final class HudStick extends Button {
         paint(active?color:CvPalette.RAISED,0);c.drawCircle(0,0,29,ink);
         paint(color,2);c.drawCircle(0,0,29,ink);
         paint(active?CvPalette.BACKGROUND:CvPalette.TEXT,3);
-        if(aim){
+        if(stopped){
+            paint(CvPalette.WARNING,4);
+            c.drawCircle(0,0,16,ink);
+            c.drawRect(-6,-6,6,6,ink);
+        }else if(aim){
             c.drawCircle(0,0,11,ink);
             for(int i=0;i<4;i++){c.drawLine(0,-17,0,-8,ink);c.rotate(90);}
         }else{

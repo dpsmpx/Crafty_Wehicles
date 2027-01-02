@@ -23,6 +23,10 @@ final class UiLanguage {
         RU.put("Mirror touch layout","Отразить раскладку по горизонтали");
         RU.put("Touch target size","Размер элементов управления");
         RU.put("Touch opacity","Непрозрачность элементов управления");
+        RU.put("Precise movement stick","Плавный ход и точный поворот");
+        RU.put("Brake when you release or center the movement stick","Тормозить при отпускании или возврате джойстика в центр");
+        RU.put("Drive power","Тяга");
+        RU.put("Steering input","Поворот");
         RU.put("Stick dead zone","Мёртвая зона джойстиков");
         RU.put("Touch camera sensitivity","Чувствительность камеры при касании");
         RU.put("Move and resize sticks and buttons with Edit control layout during a run.","В заезде нажмите «Переместить кнопки», чтобы передвинуть джойстики и кнопки или изменить их размер.");

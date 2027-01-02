@@ -97,11 +97,13 @@ inline std::optional<std::string> Workbench::command_sessions(std::string_view a
         // Preserve the original drill and duration payloads. An optional
         // suffix selects match-local behavior without modifying the draft.
         auto style=play::BotStyle::standard;
+        std::optional<play::BotStyle> requested_profile;
         if(action=="match_tanks"||action=="match_duel"||action=="match_free"){
             const auto split=payload.find(':');
             if(split!=std::string_view::npos){
                 const auto parsed=play::bot_style(payload.substr(split+1));
                 if(!parsed)return "Unknown bot profile";
+                requested_profile=parsed;
                 style=*parsed;
                 payload=payload.substr(0,split);
             }
@@ -110,14 +112,14 @@ inline std::optional<std::string> Workbench::command_sessions(std::string_view a
         }
         if(action=="match_tanks"){
             if(payload=="map"||payload=="flank"||payload=="crossroads"){
-                if(style!=play::BotStyle::standard)return "Unknown bot profile";
+                if(payload=="map"&&style!=play::BotStyle::standard)return "Unknown bot profile";
                 if(map_stage_point_||placement_pending_)return "Confirm or cancel placement first";
                 auto scenario=map_editor_.snapshot();
                 if(payload=="map"){
                     if(!map_enabled_||!scenario->tanks||scenario->tanks->rivals.empty())
                         return "Add a rival start in Map objectives first";
                 }else{
-                    auto preset=play::tank_scenario_template(payload);
+                    auto preset=play::tank_scenario_template(payload,requested_profile);
                     if(!preset)return "Invalid tank scenario";
                     scenario=std::make_shared<const maps::Definition>(std::move(*preset));
                 }

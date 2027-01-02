@@ -6,12 +6,13 @@ final class TouchLayout {
     static final int DUAL=0,SWIPE=1,BUTTONS=2,DEFAULT_DEADZONE=12;
     final int scheme,deadzone,sensitivity;
     final int size,opacity,steerInset,pedalInset,steerRaise,pedalRaise;
-    final boolean mirrored;
+    final boolean mirrored,preciseDrive,brakeOnRelease;
     TouchLayout(int size,int opacity,boolean mirrored){this(size,opacity,mirrored,0,0,0,0);}
     TouchLayout(int size,int opacity,boolean mirrored,int steerInset,int pedalInset,int steerRaise,int pedalRaise){
-        this(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,DUAL,DEFAULT_DEADZONE,100);
+        this(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,DUAL,DEFAULT_DEADZONE,100,false,false);
     }
-    private TouchLayout(int size,int opacity,boolean mirrored,int steerInset,int pedalInset,int steerRaise,int pedalRaise,int scheme,int deadzone,int sensitivity){
+    private TouchLayout(int size,int opacity,boolean mirrored,int steerInset,int pedalInset,int steerRaise,int pedalRaise,int scheme,int deadzone,int sensitivity,boolean preciseDrive,boolean brakeOnRelease){
+        this.preciseDrive=preciseDrive;this.brakeOnRelease=brakeOnRelease;
         this.scheme=scheme>=DUAL&&scheme<=BUTTONS?scheme:DUAL;
         this.deadzone=Math.max(0,Math.min(40,deadzone));
         this.sensitivity=Math.max(25,Math.min(200,sensitivity));
@@ -20,15 +21,19 @@ final class TouchLayout {
         this.mirrored=mirrored;this.steerInset=percent(steerInset);this.pedalInset=percent(pedalInset);this.steerRaise=percent(steerRaise);this.pedalRaise=percent(pedalRaise);
     }
     private static int percent(int n){return Math.max(0,Math.min(100,n));}
-    TouchLayout withStyle(int size,int opacity,boolean mirrored){return new TouchLayout(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,scheme,deadzone,sensitivity);}
+    TouchLayout withStyle(int size,int opacity,boolean mirrored){return new TouchLayout(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,scheme,deadzone,sensitivity,preciseDrive,brakeOnRelease);}
     TouchLayout withPosition(boolean steering,int inset,int raise){
-        return new TouchLayout(size,opacity,mirrored,steering?inset:steerInset,steering?pedalInset:inset,steering?raise:steerRaise,steering?pedalRaise:raise,scheme,deadzone,sensitivity);
+        return new TouchLayout(size,opacity,mirrored,steering?inset:steerInset,steering?pedalInset:inset,steering?raise:steerRaise,steering?pedalRaise:raise,scheme,deadzone,sensitivity,preciseDrive,brakeOnRelease);
     }
     TouchLayout withInput(int scheme,int deadzone,int sensitivity){
-        return new TouchLayout(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,scheme,deadzone,sensitivity);
+        return new TouchLayout(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,scheme,deadzone,sensitivity,preciseDrive,brakeOnRelease);
+    }
+    TouchLayout withDrive(boolean precise,boolean brake){
+        return new TouchLayout(size,opacity,mirrored,steerInset,pedalInset,steerRaise,pedalRaise,scheme,deadzone,sensitivity,precise,brake);
     }
     boolean same(TouchLayout other){
-        return scheme==other.scheme&&deadzone==other.deadzone&&sensitivity==other.sensitivity
+        return preciseDrive==other.preciseDrive&&brakeOnRelease==other.brakeOnRelease
+            &&scheme==other.scheme&&deadzone==other.deadzone&&sensitivity==other.sensitivity
             &&size==other.size&&opacity==other.opacity&&mirrored==other.mirrored&&steerInset==other.steerInset&&pedalInset==other.pedalInset&&steerRaise==other.steerRaise&&pedalRaise==other.pedalRaise;
     }
     static final class Geometry {

@@ -34,16 +34,28 @@ final class SettingsPanels {
         HudStick move=new HudStick(host,demo.movement,false),look=new HudStick(host,demo.look,true);
         move.setContentDescription(tr("Movement stick"));look.setContentDescription(tr("Camera stick"));
         sample.addView(move);sample.addView(look);form.addView(sample,new LinearLayout.LayoutParams(-1,dp(144)));
+        TextView output=new TextView(host);output.setTextColor(CvPalette.TEXT);form.addView(output);
+        Runnable showDrive=()->{
+            ControlState.Drive d=demo.drive();
+            output.setText(d.brake?tr("Brake"):tr("Drive power")+" "+Math.round(d.throttle*100)+"%     "+
+                tr("Steering input")+" "+Math.round(-d.steer*100)+"%");
+        };
+        move.onPreview(showDrive);
+        CheckBox fine=settingsCheck(form,"Precise movement stick",original.preciseDrive);
+        CheckBox brake=settingsCheck(form,"Brake when you release or center the movement stick",original.brakeOnRelease);
         CheckBox mirror=settingsCheck(form,"Mirror touch layout",original.mirrored);
         class Preview implements Runnable {
             SeekBar size,opacity,zone,speed;
             TouchLayout draft(){
                 return original.withStyle(size.getProgress()+85,opacity.getProgress()+35,mirror.isChecked())
-                    .withInput(scheme.getSelectedItemPosition(),zone.getProgress(),speed.getProgress()+25);
+                    .withInput(scheme.getSelectedItemPosition(),zone.getProgress(),speed.getProgress()+25)
+                    .withDrive(fine.isChecked(),brake.isChecked());
             }
             public void run(){
                 TouchLayout draft=draft();
                 boolean buttons=draft.scheme==TouchLayout.BUTTONS;
+                fine.setEnabled(!buttons);brake.setEnabled(!buttons);
+                output.setVisibility(buttons?View.GONE:View.VISIBLE);
                 zone.setEnabled(!buttons);sample.setVisibility(buttons?View.GONE:View.VISIBLE);
                 look.setVisibility(draft.scheme==TouchLayout.DUAL?View.VISIBLE:View.GONE);
                 help.setText(tr(buttons?"Use buttons to drive and swipe to look around.":
@@ -56,6 +68,7 @@ final class SettingsPanels {
                     stick.setLayoutParams(new FrameLayout.LayoutParams(side,side,android.view.Gravity.CENTER_VERTICAL|edge));
                     stick.style(draft,false);
                 }
+                showDrive.run();
             }
         }
         Preview refresh=new Preview();
@@ -69,6 +82,8 @@ final class SettingsPanels {
             public void onItemSelected(AdapterView<?> parent,View v,int position,long id){refresh.run();}
             public void onNothingSelected(AdapterView<?> parent){}
         });
+        fine.setOnCheckedChangeListener((b,v)->refresh.run());
+        brake.setOnCheckedChangeListener((b,v)->refresh.run());
         mirror.setOnCheckedChangeListener((b,v)->refresh.run());
         refresh.run();return ()->transaction.touch=refresh.draft();
     }

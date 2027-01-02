@@ -1,6 +1,33 @@
 #pragma once
 // Included by match_test.cpp with the same fixtures as ordinary NPC matches.
+static void equal_fire_limits(){
+    auto yard=Arena::create();
+    const auto chassis=cv::engineering::tracked_rover();
+    check(yard&&chassis&&yard->spawn(1,*chassis,{0,1,-8})&&yard->spawn(2,*chassis,{0,1,8},true)&&
+          yard->configure_training_hulls(4,5.0),"mirrored five second duel");
+    // A held player trigger competes with the fastest normal controller.
+    // Count actual pulses. Accepting a request does not mean a shot left the barrel.
+    BotCombat bot;
+    const auto profile=BotProfile::choose(BotStyle::pressure,2,true,false);
+    std::array<unsigned,2> count{},first{};
+    for(unsigned tick=0;tick<780;++tick){
+        check(bot.select(*yard,2,tick)==1,"continuous line of sight");
+        bot.update(*yard,2,1,tick,profile,*bot.memory.find(1));
+        if(tick>=profile.opening_ticks)check(yard->fire_group(1,1),"player trigger");
+        const auto step=yard->step({{1,{0,0,true}},{2,{0,0,true}}});
+        check(bool(step),"paired fire step");
+        for(unsigned id=1;id<=2;++id)if(step->vehicles.at(id).pulse_activations){
+            const auto idx=id-1;
+            if(count[idx]++==0)first[idx]=tick;
+            else check(tick>=first[idx]+600,"five second cooldown applies to both drivers");
+        }
+    }
+    check(count[0]==2&&count[1]==2&&first[0]==profile.opening_ticks&&first[1]==first[0],
+          "both drivers can fire on opening and after cooldown");
+}
+
 static void bot_profile_tests(){
+    equal_fire_limits();
     const auto fast=BotProfile::choose(BotStyle::pressure,2,true,false);
     BotReaction reaction;
     check(!reaction.update(1,300,fast)&&!reaction.update(3,324,fast),"independent group warmup");

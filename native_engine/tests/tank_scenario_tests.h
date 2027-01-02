@@ -6,13 +6,29 @@ static void tank_scenario_tests(){
           b->command("map_edit")=="OK MAP","scenario map editor");
     const auto garage=b->design();
     check(b->command("map_tank_template","crossroads")=="OK MAP"&&
-          b->command("map_tanks_ui").ends_with("\t45\t1\t2\t3\t4\t2"),"editable crossroads preset");
+          b->command("map_tanks_ui").ends_with("\t45\t1\t0\t3\t4\t2"),"editable crossroads preset");
     const auto template_map=b->command("map_export");
     check(b->command("map_exit")=="OK EDIT"&&b->command("match_tanks","flank")=="OK PLAY"&&
-          b->match()->remaining()==90&&b->match()->stats().enemy_alive==1&&b->command("edit")=="OK EDIT"&&
+          b->match()->remaining()==90&&b->match()->style()==BotStyle::learner&&b->match()->stats().enemy_alive==1&&b->command("edit")=="OK EDIT"&&
           b->command("map_export")==template_map,"direct preset leaves map untouched");
     check(b->command("match_tanks","crossroads")=="OK PLAY"&&b->match()->stats().enemy_alive==3&&
-          b->command("edit")=="OK EDIT"&&b->command("map_new")=="New flat map"&&b->command("map_edit")=="OK MAP","start second preset");
+          b->match()->style()==BotStyle::standard,"start second preset");
+    auto opener=b->match()->retry_tanks();
+    check(bool(opener),"restart protected scenario");
+    for(int tick=0;tick<240;++tick){
+        check(opener->tick({0,0,true})&&!opener->tanks()->exposed&&opener->arena().cab_health(1)==1,
+              "time to orient at spawn without incoming fire");
+    }
+    check(b->command("edit")=="OK EDIT"&&b->command("match_tanks","crossroads:mixed")=="Unknown bot profile"&&
+          b->command("match_tanks","map:learner")=="Unknown bot profile","custom maps own their profile");
+    for(const auto& [payload,expected]:std::array{
+            std::pair{"flank:standard",BotStyle::standard},std::pair{"crossroads:pressure",BotStyle::pressure},
+            std::pair{"flank:distance",BotStyle::distance},std::pair{"crossroads:learner",BotStyle::learner}}){
+        check(b->command("match_tanks",payload)=="OK PLAY"&&b->match()->style()==expected&&
+              b->command("match_tanks_retry")=="OK PLAY"&&b->match()->style()==expected&&
+              b->command("edit")=="OK EDIT"&&b->command("map_export")==template_map,"private profile survives retry only");
+    }
+    check(b->command("map_new")=="New flat map"&&b->command("map_edit")=="OK MAP","leave scenario templates");
     const auto original=b->command("map_export");
     check(b->command("match_tanks","map")!="OK PLAY"&&b->map_editing(),"empty map is not a drill");
     auto place=[&](const char* tool,const char* point){

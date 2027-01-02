@@ -18,7 +18,12 @@ final class UiActionCatalog {
         final String key,label;
         BotProfile(String key,String label){this.key=key;this.label=label;}
         boolean available(boolean melee){return this!=MIXED||melee;}
-        String payload(String base){return this==STANDARD?base:base+":"+key;}
+        static BotProfile initial(String base){return "flank".equals(base)?LEARNER:STANDARD;}
+        String payload(String base){
+            // A bare Flank command defaults to Learner in the engine.
+            if(this==STANDARD)return "flank".equals(base)?"flank:standard":base;
+            return base+":"+key;
+        }
     }
     static final class Action {
         final String id,label,command,payload;

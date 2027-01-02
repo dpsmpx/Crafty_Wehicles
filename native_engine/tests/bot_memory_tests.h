@@ -38,7 +38,34 @@ static unsigned second_peek(unsigned pause){
     return 0;
 }
 
+static void hidden_drivers(){
+    // Same patrol, different movement behind a wall. Even a hidden shot
+    // must not change the search path or the turret angle of the patrol.
+    const auto preset=tank_scenario_template("flank");
+    check(bool(preset),"hidden drivers preset");
+    auto a=MatchSession::create_tanks(TankDrill::duel,BotStyle::standard,
+                                      std::make_shared<const cv::maps::Definition>(*preset));
+    check(bool(a),"hidden drivers setup");
+    auto b=a->retry_tanks();
+    check(b&&a->command("weapon_selected")=="Pulse requested","alternate hidden run");
+    for(unsigned tick=0;tick<240;++tick){
+        check(a->tick({0.7,0,false})&&b->tick({-0.7,0,false}),"opposite directions");
+        check(!a->bot_contact(2,1)&&!b->bot_contact(2,1)&&!a->player_contact(2)&&!b->player_contact(2),
+              "neither minimap learns a hidden position");
+        const auto& first=*a->arena().vehicle(2);
+        const auto& second=*b->arena().vehicle(2);
+        check(norm(first.body().pose().center-second.body().pose().center)<1e-8&&
+              norm(first.body().velocity()-second.body().velocity())<1e-8&&
+              first.turret_angle(a->tanks()->turret)==second.turret_angle(b->tanks()->turret)&&
+              a->navigation().at(2).opponent==0&&b->navigation().at(2).opponent==0,
+              "hidden motion cannot steer the patrol");
+    }
+    check(norm(a->vehicle().body().pose().center-b->vehicle().body().pose().center)>3&&
+          a->stats().activations==1&&b->stats().activations==0,"distinct hidden histories");
+}
+
 static void bot_memory_tests(){
+    hidden_drivers();
     const auto quick=second_peek(90),delayed=second_peek(750);
     check(quick>=30&&delayed>quick+60,"remembered corner saves traverse but never skips reaction");
 

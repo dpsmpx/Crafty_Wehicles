@@ -131,6 +131,10 @@ public final class UiNavigationTest {
             UiActionCatalog.BotProfile.PRESSURE.payload("").equals(":pressure")&&
             UiActionCatalog.BotProfile.LEARNER.payload("corner").equals("corner:learner")&&
             UiActionCatalog.BotProfile.DISTANCE.payload("duel").equals("duel:distance"),"bot profile commands");
+        check(UiActionCatalog.BotProfile.initial("flank")==UiActionCatalog.BotProfile.LEARNER&&
+            UiActionCatalog.BotProfile.initial("crossroads")==UiActionCatalog.BotProfile.STANDARD&&
+            UiActionCatalog.BotProfile.STANDARD.payload("flank").equals("flank:standard")&&
+            UiActionCatalog.BotProfile.PRESSURE.payload("crossroads").equals("crossroads:pressure"),"scenario bot choices");
         check(UiActionCatalog.BotProfile.MIXED.available(true)&&!UiActionCatalog.BotProfile.MIXED.available(false)&&
             UiActionCatalog.BotProfile.MIXED.payload("180").equals("180:mixed"),"mixed roster only for free matches");
         check(UiActionCatalog.byId("match_tanks").startsRun()&&!UiActionCatalog.byId("match_tanks").selectsMap(),"tank drill launch");

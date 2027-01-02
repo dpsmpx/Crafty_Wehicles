@@ -151,14 +151,20 @@ inline maps::Definition match_yard(){
                {{1003,PropKind::platform,{0,1,32},{31,1,0.5},100,{}},true}};
     return d;
 }
-// Both the drill menu and map studio start from the same editable layout.
-inline std::optional<maps::Definition> tank_scenario_template(std::string_view key){
+// Shared order of the four profiles encoded in cv-map. A mixed roster
+// belongs to free matches and cannot be expressed as a scenario profile.
+inline constexpr std::array tank_profiles{BotStyle::standard,BotStyle::learner,BotStyle::pressure,BotStyle::distance};
+// The drill menu can override the profile on a private copy of a template.
+inline std::optional<maps::Definition> tank_scenario_template(std::string_view key,std::optional<BotStyle> style={}){
     if(key!="flank"&&key!="crossroads")return std::nullopt;
     auto map=match_yard();
     auto& setup=map.tanks.emplace();
     setup.survive=key=="crossroads";
     setup.seconds=setup.survive?45:90;
-    setup.profile=setup.survive?2:1;
+    const auto selected=style.value_or(setup.survive?BotStyle::standard:BotStyle::learner);
+    const auto profile=std::find(tank_profiles.begin(),tank_profiles.end(),selected);
+    if(profile==tank_profiles.end())return std::nullopt;
+    setup.profile=static_cast<unsigned>(profile-tank_profiles.begin());
     map.spawn={0,1,-20};
     setup.rivals={{0,0,20}};
     if(setup.survive)setup.cover={{0,0,-6},{-14,0,8}};
@@ -168,6 +174,9 @@ inline std::optional<maps::Definition> tank_scenario_template(std::string_view k
     map.objects.push_back({{1101,PropKind::platform,{8,2,-13},{2,2,4},100,{}},true});
     map.objects.push_back({{1102,PropKind::platform,{-8,2,13},{2,2,4},100,{}},true});
     if(setup.survive){
+        // Block the flank shot at spawn. The lane straight to the first
+        // position stays open, and the patrol can still round the corner.
+        map.objects.push_back({{1103,PropKind::platform,{-8,2,-15},{1.5,2,3},100,{}},true});
         setup.rivals.push_back({-22,0,-5});
         setup.rivals.push_back({22,0,5});
     }
@@ -365,8 +374,7 @@ public:
         if(scenario){
             if(!scenario->tanks||!scenario->tanks->valid()||scenario->tanks->rivals.empty())return std::nullopt;
             drill=scenario->tanks->rivals.size()==1?TankDrill::duel:TankDrill::melee;
-            constexpr BotStyle profiles[]{BotStyle::standard,BotStyle::learner,BotStyle::pressure,BotStyle::distance};
-            style=profiles[scenario->tanks->profile];
+            style=tank_profiles[scenario->tanks->profile];
         }
         if(style==BotStyle::mixed&&drill!=TankDrill::melee)return std::nullopt;
         maps::Definition map;

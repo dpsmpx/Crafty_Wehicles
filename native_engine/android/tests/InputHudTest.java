@@ -1,7 +1,56 @@
 package com.dpsmpx.craftyvehicles.nativepreview;
 public final class InputHudTest {
     private static void check(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
+    private static void assistedMovement(){
+        ControlState pad=new ControlState();
+        ControlState.Stick move=pad.movement;
+        move.configureDrive(true,true);
+        move.start(7,0,0,12);move.end(7);
+        check(!pad.drive().brake,"neutral tap cannot latch a brake");
+        pad.look.start(2,.8f,-.2f,12);
+        move.start(7,0,-.56f,12);
+        check(Math.abs(pad.drive().throttle-.375f)<.0001f,"precise half travel");
+        move.move(7,.19f,-1,12);
+        check(pad.drive().steer==0&&pad.drive().throttle==1,"straight assist with full power");
+        move.move(7,1,-.19f,12);
+        check(pad.drive().throttle==0&&pad.drive().steer==-1&&!pad.drive().brake,"pure pivot");
+        move.end(4);
+        check(!pad.drive().brake&&move.pointer()==7,"another pointer cannot stop motion");
+        move.move(7,0,0,12);
+        check(pad.drive().brake&&pad.drive().cameraX>0,"center brakes while aiming");
+        move.move(7,-1,1,12);
+        check(!pad.drive().brake&&pad.drive().steer==1&&pad.drive().throttle==-1,"full diagonal reverse");
+        move.end(7);
+        check(pad.drive().brake&&pad.drive().steer==0&&pad.drive().throttle==0,"release brakes");
+        pad.look.end(2);
+        check(pad.drive().brake,"independent camera release");
+        pad.externalKey(1,9,ControlState.DRIVE,true,false);
+        check(!pad.drive().brake&&pad.drive().throttle==1,"keyboard takeover");
+        pad.externalKey(1,9,ControlState.DRIVE,false,false);
+        check(!pad.drive().brake,"old brake never reappears");
+        move.start(0,0,1,12);move.cancel();
+        check(!pad.drive().brake&&pad.drive().throttle==0,"cancel is not a lift");
+        move.start(0,0,1,12);move.end(0);
+        pad.externalAxes(1,0,0,0,0,0,0);
+        check(pad.drive().brake,"neutral device leaves the brake alone");
+        pad.externalAxes(1,-1,0,0,0,0,0);
+        check(!pad.drive().brake&&pad.drive().steer==1,"gamepad pivot takes over");
+        pad.clear();move.start(0,0,1,12);move.end(0);pad.clear();
+        check(!pad.drive().brake,"pause clears assisted brake");
+        move.configureDrive(false,true);move.start(5,0,-.56f,12);
+        check(Math.abs(pad.drive().throttle-.5f)<.0001f,"linear response with brake assist");
+        move.end(5);move.configureDrive(true,false);
+        check(!pad.drive().brake,"changing settings clears old input");
+        move.start(5,0,-1,12);move.end(5);
+        check(!pad.drive().brake,"fine control without auto brake");
+        TouchLayout base=TouchLayout.defaults(),both=base.withDrive(true,true);
+        check(!base.preciseDrive&&!base.brakeOnRelease&&!base.same(both),"assists opt in");
+        check(!both.same(base.withDrive(false,true))&&!both.same(base.withDrive(true,false)),"assists dirty independently");
+        TouchLayout next=both.withInput(TouchLayout.SWIPE,20,110).withStyle(90,85,true).withPosition(true,15,20);
+        check(next.brakeOnRelease&&next.preciseDrive,"other touch edits preserve assists");
+    }
     public static void main(String[] args){
+        assistedMovement();
         ControlState pad=new ControlState();
         pad.configureExternal(false,40,false);
         pad.movement.start(7,.06f,-.08f,12);

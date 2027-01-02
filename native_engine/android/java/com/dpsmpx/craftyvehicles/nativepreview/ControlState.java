@@ -16,6 +16,17 @@ final class ControlState {
         private final boolean aim;
         private int owner=-1;
         private float x,y;
+        private boolean precise,brakeOnRelease,engaged;
+        // Set only by real movement on the drive pad. A camera gesture or a
+        // tap in the neutral zone cannot arm the brake.
+        void configureDrive(boolean fine,boolean brake){
+            if(aim||(precise==fine&&brakeOnRelease==brake))return;
+            reset();precise=fine;brakeOnRelease=brake;publish();
+        }
+        private Runnable changed;
+        private boolean lastBrake;
+        void onDriveChanged(Runnable action){changed=action;}
+        boolean braking(){return engaged&&x==0&&y==0;}
         Stick(boolean aim){this.aim=aim;}
         int pointer(){return owner;}
         float x(){return x;}
@@ -36,13 +47,20 @@ final class ControlState {
                 // Release the minor axis smoothly near straight travel and pivot.
                 // Full diagonals retain both full throttle and full steering.
                 float major=Math.max(Math.abs(dx),Math.abs(dy));
-                x=ExternalInput.dead(dx/major,12)*strength;
-                y=ExternalInput.dead(dy/major,12)*strength;
+                int straight=precise?20:12;
+                x=ExternalInput.dead(dx/major,straight)*strength;
+                y=ExternalInput.dead(dy/major,straight)*strength;
+                if(precise){
+                    x=AxisProfile.response(x,AxisProfile.PRECISE);
+                    y=AxisProfile.response(y,AxisProfile.PRECISE);
+                }
+                engaged=brakeOnRelease;
             }
             publish();
         }
-        void end(int id){if(id>=0&&id==owner){reset();publish();}}
-        private void reset(){owner=-1;x=y=0;}
+        void end(int id){if(id>=0&&id==owner){owner=-1;x=y=0;publish();}}
+        void cancel(){reset();publish();}
+        private void reset(){owner=-1;x=y=0;engaged=false;}
     }
     final Stick movement=new Stick(false),look=new Stick(true);
     // Drag from the fire key to fine-tune the camera. Only a valid
@@ -84,7 +102,8 @@ final class ControlState {
         float t=(combined&(DRIVE|REVERSE))!=0?throttle(combined):external.axis(true);
         float s=(combined&(LEFT|RIGHT))!=0?steer(combined):external.axis(false);
         if(movement.owner>=0){t=-movement.y;s=-movement.x;}
-        boolean brake=held(combined,BRAKE);
+        else if(t!=0||s!=0)movement.engaged=false; // Keys or a gamepad took over.
+        boolean brake=held(combined,BRAKE)||movement.braking();
         t=brake?0:t;
         boolean touchCamera=look.owner>=0;
         float cx=touchCamera?look.x:external.camera(true),cy=touchCamera?look.y:external.camera(false);
@@ -92,6 +111,10 @@ final class ControlState {
         // Only changed effective input publishes a new immutable sample.
         if(previous.throttle!=t||previous.steer!=s||previous.brake!=brake||previous.cameraX!=cx||previous.cameraY!=cy||previous.touchCamera!=touchCamera)
             drive=new Drive(t,s,brake,cx,cy,touchCamera);
+        if(previous.throttle!=t||previous.steer!=s||previous.brake!=brake||movement.lastBrake!=movement.braking()){
+            movement.lastBrake=movement.braking();
+            if(movement.changed!=null)movement.changed.run();
+        }
     }
     void down(int bit,int id){set(bit).add(id);publish();}
     void up(int bit,int id){set(bit).remove(id);publish();}

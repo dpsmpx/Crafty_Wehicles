@@ -40,8 +40,13 @@ final class GameplayDialogs {
         new AlertDialog.Builder(activity).setTitle(tr("Tank training")).setItems(titles,(dialog,index)->{
             if(!startAllowed.getAsBoolean())return;
             if(keys[index].equals("map")||keys[index].equals("flank")||keys[index].equals("crossroads")){
+                String briefing=goals[index]+"\n\n"+tr("Stay unseen in each marked circle for 0.75 s. Orange means spotted. A hollow square marks a rival’s last known position.");
+                if(!keys[index].equals("map")){
+                    battleSetup(titles[index],keys[index],briefing,launch);
+                    return;
+                }
                 new AlertDialog.Builder(activity).setTitle(titles[index])
-                    .setMessage(goals[index]+"\n\n"+tr("Stay unseen in each marked circle for 0.75 s. Orange means spotted. A hollow square marks a rival’s last known position."))
+                    .setMessage(briefing)
                     .setPositiveButton(tr("Play scenario"),(d,w)->{if(startAllowed.getAsBoolean())launch.accept(keys[index]);})
                     .setNegativeButton(tr("Cancel"),null).show();return;
             }
@@ -89,7 +94,7 @@ final class GameplayDialogs {
             }
             row.setText(tr(label));
             choices.addView(row);
-            if(profile==UiActionCatalog.BotProfile.STANDARD)choices.check(row.getId());
+            if(profile==UiActionCatalog.BotProfile.initial(base))choices.check(row.getId());
         }
         form.addView(choices);
         TextView description=new TextView(activity);
